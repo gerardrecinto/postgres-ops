@@ -1,14 +1,28 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>postgres-ops-lab</title>
+<title>postgres-ops-lab</title><meta name="description" content="PostgreSQL operations lab: replication and failover, point-in-time recovery, schema changes under load, query plans and bloat, all run against real Postgres in Docker. RDS module validated, not applied."><link rel="icon" href="data:,">
+<meta name="color-scheme" content="light dark">
 <style>
-:root{--bg:#fff;--fg:#1b1f24;--mut:#57606a;--line:#d0d7de;--code:#f6f8fa;--link:#0b5cad}
-@media (prefers-color-scheme:dark){:root{--bg:#0d1117;--fg:#e6edf3;--mut:#9da7b3;--line:#30363d;--code:#161b22;--link:#58a6ff}}
-body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.55 system-ui,sans-serif}
-main{max-width:760px;margin:0 auto;padding:32px 16px}
-a{color:var(--link)} h1{margin:0 0 4px} p.sub{color:var(--mut);margin-top:0}
-pre{background:var(--code);border:1px solid var(--line);border-radius:6px;padding:12px;overflow:auto;font-size:13px}
-table{border-collapse:collapse;width:100%;font-size:14px} td,th{border:1px solid var(--line);padding:6px 8px;text-align:left;vertical-align:top}
+:root{--bg:#f8fafc;--fg:#0f172a;--mut:#475569;--card:#ffffffd9;--line:#cbd5e1;--link:#0e7490;--code:#eef2f7}
+@media (prefers-color-scheme:dark){:root{--bg:#0b1120;--fg:#e2e8f0;--mut:#94a3b8;--card:#111a2fd9;--line:#243049;--link:#67e8f9;--code:#0f172a}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.6 system-ui,-apple-system,Segoe UI,Inter,sans-serif}
+a{color:var(--link)}header.top{position:sticky;top:0;z-index:5;display:flex;gap:18px;align-items:center;padding:12px max(20px,calc(50% - 560px));background:color-mix(in srgb,var(--bg) 70%,transparent);border-bottom:1px solid var(--line)}
+header.top b{margin-right:auto}header.top a{text-decoration:none;color:var(--mut);font-size:14px}header.top a:hover{color:var(--fg)}
+.gh{border:1px solid var(--line);padding:5px 12px;border-radius:8px;color:var(--fg)!important}
+.hero{max-width:1120px;margin:0 auto;padding:84px 20px 40px;text-align:center}
+.hero h1{font-size:clamp(2.2rem,6vw,4rem);line-height:1.08;margin:0 0 18px;letter-spacing:-.02em}
+.hero p{max-width:46rem;margin:0 auto 14px;color:var(--mut);font-size:1.1rem}
+.cta{display:flex;gap:12px;justify-content:center;margin-top:26px;flex-wrap:wrap}
+.btn{padding:11px 20px;border-radius:10px;border:1px solid var(--line);text-decoration:none;font-weight:600;color:var(--fg);background:var(--card)}
+.btn.p{background:linear-gradient(100deg,#10b981,#06b6d4);color:#04201a;border:0}
+main{max-width:960px;margin:0 auto;padding:0 20px 80px}
+section{margin:44px 0}h2{font-size:1.6rem;letter-spacing:-.01em;margin:0 0 14px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px 22px;backdrop-filter:blur(6px)}
+.card p:first-child{margin-top:0}.card ul{padding-left:1.2rem}
+pre{background:var(--code);border:1px solid var(--line);border-radius:10px;padding:14px;overflow-x:auto;font-size:13px;line-height:1.5}
+code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.92em}p code,li code,td code{background:var(--code);padding:1px 5px;border-radius:5px}
+.tw{overflow-x:auto}table{border-collapse:collapse;width:100%;font-size:14px}td,th{border-bottom:1px solid var(--line);padding:8px;text-align:left;vertical-align:top}
+footer{text-align:center;color:var(--mut);padding:30px 20px 50px;font-size:14px}
 </style><style id="polish">/* polish:start */
 .pl-bg{position:fixed;inset:0;z-index:-1;overflow:hidden;pointer-events:none}
 .pl-bg i{position:absolute;border-radius:50%;filter:blur(90px);opacity:.28;will-change:transform}
@@ -26,31 +40,95 @@ html.pl h1{background:linear-gradient(100deg,#10b981,#06b6d4 45%,#8b5cf6);backgr
 @keyframes pl-sheen{to{background-position:100% 0}}
 html.pl .pl-lift{transition:transform .25s ease,box-shadow .25s ease,border-color .25s ease}
 html.pl .pl-lift:hover{transform:translateY(-4px);box-shadow:0 14px 34px rgba(6,182,212,.18);border-color:#06b6d4}
-html.pl pre{position:relative}
+html.pl .pl-w{position:relative}
 .pl-copy{position:absolute;top:8px;right:8px;font:12px system-ui,sans-serif;padding:3px 9px;border-radius:6px;border:1px solid rgba(127,127,127,.4);background:rgba(127,127,127,.15);color:inherit;cursor:pointer;opacity:0;transition:opacity .2s}
-pre:hover .pl-copy,.pl-copy:focus{opacity:1}
+html.pl .pl-w:hover .pl-copy,.pl-copy:focus{opacity:1}
 @media (hover:none){.pl-copy{opacity:1}}
 html.pl header,html.pl nav{backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px)}
 @media (prefers-reduced-motion:reduce){.pl-bg i,html.pl h1{animation:none}html.pl .pl-hide{opacity:1;transform:none;transition:none}.pl-bar{display:none}}
 /* polish:end */
 </style>
-</head><body><main>
-<h1>postgres-ops-lab</h1>
-<p class="sub">PostgreSQL operations against a real primary and replica in Docker: replication, failover, point-in-time recovery, schema changes under load, query plans and bloat.</p>
-<p><a href="https://github.com/gerardrecinto/postgres-ops-lab">Source</a> · <a href="https://github.com/gerardrecinto/postgres-ops-lab/blob/main/docs/DEMO_OUTPUT.txt">Recorded output</a></p>
-<pre>./scripts/demo.sh</pre>
-<table>
-<tr><th>Scenario</th><th>Observed</th></tr>
-<tr><td>Replay paused, 5,000 rows written</td><td>Replica serves 1,000 rows, primary 1.68 MB ahead, catch-up 0.2 s</td></tr>
-<tr><td>ALTER TABLE behind a long reader</td><td>A plain INSERT waited 2.3 s. With lock_timeout it waited 0 s</td></tr>
-<tr><td>Cancelled CREATE INDEX CONCURRENTLY</td><td>INVALID index left behind until dropped</td></tr>
-<tr><td>Stale statistics</td><td>Estimated 15,002 rows, actual 604,042</td></tr>
-<tr><td>Open transaction during updates</td><td>VACUUM removed 0 of 300,000 dead tuples</td></tr>
-<tr><td>Stopped replica with a slot</td><td>Primary kept 63.9 MB of WAL</td></tr>
-<tr><td>DELETE FROM orders, restore to the second before</td><td>0 rows, then 1,500 rows back</td></tr>
-</table>
-<p>Replication is asynchronous and failover is manual. The README lists the trade-offs.</p>
-</main><script id="polish">/* polish:start */
+</head><body>
+<header class="top"><b>postgres-ops-lab</b><a href="#s0">Run it</a><a href="#s1">Observed</a><a href="#s2">Trade-offs</a><a href="#s3">RDS module</a><a class="gh" href="https://github.com/gerardrecinto/postgres-ops">GitHub</a></header>
+<div class="hero"><h1>postgres-ops-lab</h1><p>PostgreSQL operations lab: replication and failover, point-in-time recovery, schema changes under load, query plans and bloat, all run against real Postgres in Docker. RDS module validated, not applied.</p><p>PostgreSQL operations on a laptop: streaming replication, failover, point-in-time recovery, schema changes under load, query plans and bloat, all run against a real primary and replica in Docker. An OpenTofu/Terraform module for RDS is included and validated.</p><div class="cta"><a class="btn p" href="https://github.com/gerardrecinto/postgres-ops">View the code</a><a class="btn" href="#s0">Get started</a></div></div>
+<main>
+<section id="s0"><h2>Run it</h2><div class="card"><pre><code>./scripts/demo.sh                                   # whole run, about 40 seconds, tears down after
+docker compose up -d --wait &amp;&amp; pip install -r requirements.txt &amp;&amp; pytest -q   # 11 tests</code></pre>
+<p>Needs Docker and Python 3.10+. Host ports 55432 (primary) and 55433 (replica).</p></div></section><section id="s1"><h2>Observed</h2><div class="card"><div class="tw"><table><thead><tr><th>Scenario</th><th>What happened</th></tr></thead><tbody><tr><td>Replica after 1,000 rows on primary</td><td>Same 1,000 rows, <code>pg_is_in_recovery()</code> true, a write fails with <code>ReadOnlySqlTransaction</code></td></tr><tr><td>Replay paused, 5,000 rows written</td><td>Replica still serves 1,000 rows, primary shows 1.68 MB behind in <code>pg_stat_replication</code>, caught up in 0.2 s after resume</td></tr><tr><td>Long reader, then <code>ALTER TABLE ... ADD COLUMN</code>, then a plain <code>INSERT</code></td><td>The ALTER waited 3.0 s for the reader and the INSERT behind it waited 2.3 s</td></tr><tr><td>Same with <code>lock_timeout = '300ms'</code></td><td>ALTER gave up after 0.3 s, the INSERT took 0 s, retry succeeded once the reader finished</td></tr><tr><td><code>CREATE INDEX CONCURRENTLY</code> cancelled</td><td>An INVALID index stays behind (<code>indisvalid = false</code>). Drop it and run again</td></tr><tr><td><code>CHECK ... NOT VALID</code>, then <code>VALIDATE CONSTRAINT</code></td><td>Added unvalidated, validated in a separate step</td></tr><tr><td>1M rows, customer 1 owns 90%</td><td>Rare customer: Index Scan 0.05 ms. Customer 1: Seq Scan 57 ms, because an index would not help</td></tr><tr><td>Full vs partial index for <code>status = 'pending'</code> (1% of rows)</td><td>6.96 MB vs 0.24 MB</td></tr><tr><td>600k rows flipped to pending, no <code>ANALYZE</code></td><td>Planner estimated 15,002 rows, 604,042 came back. After <code>ANALYZE</code>: 603,133</td></tr><tr><td>3 full-table updates with a REPEATABLE READ transaction open</td><td>300,000 dead tuples, <code>VACUUM</code> removed none. After the transaction ended: 0 dead, file still 53 MB. <code>VACUUM FULL</code>: 13 MB</td></tr><tr><td>Replica stopped, 100k rows written, replication slot kept</td><td>Primary retained 63.9 MB of WAL, back to 0 after the replica caught up</td></tr><tr><td>Primary stopped, <code>pg_promote()</code> on the replica</td><td>Replica accepts writes, no longer in recovery</td></tr><tr><td>Base backup, 500 more rows, <code>DELETE FROM orders</code>, restore to the second before</td><td>0 rows after the delete, 1,500 rows after recovery</td></tr></tbody></table></div>
+<p>Numbers come from one laptop and are not benchmarks. Full output in <a href="https://github.com/gerardrecinto/postgres-ops">docs/DEMO_OUTPUT.txt</a>.</p></div></section><section id="s2"><h2>Trade-offs</h2><div class="card"><div class="tw"><table><thead><tr><th>Choice</th><th>Alternative</th><th>What it costs</th><th>When I would switch</th></tr></thead><tbody><tr><td>Physical streaming replication</td><td>Logical replication</td><td>Replica is the whole cluster, same major version, no partial tables</td><td>Upgrading majors with little downtime, or replicating a subset of tables</td></tr><tr><td>Replication slot for the replica</td><td>No slot, WAL archive only</td><td>A dead replica makes the primary keep WAL (63.9 MB here after 100k rows), which fills disk if nobody notices</td><td>A replica that can be rebuilt cheaply, with <code>max_slot_wal_keep_size</code> as the backstop</td></tr><tr><td><code>lock_timeout</code> plus retry for DDL</td><td>Run DDL and wait</td><td>A migration can fail and has to be retried</td><td>Never for tables under write load</td></tr><tr><td>Batched <code>UPDATE</code> backfill</td><td>One statement</td><td>Slower overall, more WAL churn, needs a way to resume</td><td>Tables small enough that one statement finishes in seconds</td></tr><tr><td>Base backup plus WAL archive</td><td>Snapshot-only backups</td><td>More moving parts to monitor, archive gaps break recovery</td><td>RDS, where <code>backup_retention_period</code> gives the same window managed</td></tr></tbody></table></div></div></section><section id="s3"><h2>RDS module</h2><div class="card"><p>Replication is asynchronous and promotion is a manual <code>pg_promote()</code>.</p></div></section>
+<section id="out"><h2>Real output</h2><div class="card"><pre><code>## replication basic
+replica_rows: 1000
+converged: True
+replica_in_recovery: True
+replica_write_error: ReadOnlySqlTransaction
+
+## replication lag and stale read
+primary_rows: 6000
+replica_rows_while_paused: 1000
+lag_bytes_while_paused: 1678952
+caught_up: True
+catch_up_seconds: 0.21
+
+## migration naive ALTER
+alter_seconds: 3.0
+insert_seconds: 2.28
+
+## migration ALTER with lock_timeout
+first_try: lock_timeout
+first_try_seconds: 0.3
+insert_seconds: 0.0
+retry: ok
+
+## migration batched backfill
+batches: 7
+unfilled: 0
+seconds: 0.82
+
+## migration concurrent index
+cancelled: True
+index_left_behind_after_cancel: True
+indisvalid_after_cancel: False
+indisvalid_after_retry: True
+
+## migration NOT VALID constraint
+validated_on_add: False
+validated_after: True
+
+plans before_analyze_rare_customer: {&quot;node&quot;: &quot;Seq Scan&quot;, &quot;ms&quot;: 40.03, &quot;est_rows&quot;: 4179, &quot;actual_rows&quot;: 24}
+plans rare_customer_with_index: {&quot;node&quot;: &quot;Index Scan&quot;, &quot;ms&quot;: 0.05, &quot;est_rows&quot;: 43, &quot;actual_rows&quot;: 24}
+plans hot_customer_with_index: {&quot;node&quot;: &quot;Seq Scan&quot;, &quot;ms&quot;: 56.25, &quot;est_rows&quot;: 897767, &quot;actual_rows&quot;: 899876}
+plans index_bytes: {&quot;full_status_index&quot;: 6955008, &quot;partial_pending_index&quot;: 245760}
+plans pending_count_with_partial: {&quot;node&quot;: &quot;Index Only Scan&quot;, &quot;ms&quot;: 3.14, &quot;est_rows&quot;: 9033, &quot;actual_rows&quot;: 10027}
+plans stale_stats_pending_count: {&quot;node&quot;: &quot;Index Only Scan&quot;, &quot;ms&quot;: 171.79, &quot;est_rows&quot;: 15002, &quot;actual_rows&quot;: 604042}
+plans after_analyze_pending_count: {&quot;node&quot;: &quot;Index Only Scan&quot;, &quot;ms&quot;: 68.28, &quot;est_rows&quot;: 603133, &quot;actual_rows&quot;: 604042}
+
+## bloat
+fresh: {&quot;dead_tuples&quot;: 0, &quot;table_mb&quot;: 13}
+after_3_updates: {&quot;dead_tuples&quot;: 300000, &quot;table_mb&quot;: 53}
+vacuum_while_txn_open: {&quot;dead_tuples&quot;: 300000, &quot;table_mb&quot;: 53}
+vacuum_after_txn_closed: {&quot;dead_tuples&quot;: 0, &quot;table_mb&quot;: 53}
+after_vacuum_full: {&quot;dead_tuples&quot;: 0, &quot;table_mb&quot;: 13}
+vacuum_note: plain VACUUM frees space for reuse; only VACUUM FULL (ACCESS EXCLUSIVE) returns it to the OS
+
+## replication slot retention
+slot_active_while_replica_down: False
+retained_wal_bytes_while_down: 63917800
+retained_wal_bytes_before: 0
+retained_wal_bytes_after_catch_up: 0
+replica_restarted: True
+replica_caught_up: True
+
+## replication failover
+rows_before: 106000
+still_in_recovery: False
+rows_after_write: 106001
+
+## point-in-time recovery
+ROWS_AFTER_BAD_DELETE=0
+RECOVERY_TARGET=2026-11-19 23:42:14.694459 UTC</code></pre></div></section>
+</main>
+<footer>Built by <a href="https://github.com/gerardrecinto">Gerard Recinto</a>. <a href="https://github.com/gerardrecinto/postgres-ops">Source</a></footer>
+<script id="polish">/* polish:start */
 (function(){try{
 var d=document,h=d.documentElement;h.classList.add("pl");
 var bg=d.createElement("div");bg.className="pl-bg";bg.setAttribute("aria-hidden","true");bg.innerHTML="<i></i><i></i><i></i>";d.body.insertBefore(bg,d.body.firstChild);
@@ -61,7 +139,7 @@ var sel="main h2,main h3,main p,main ul,main ol,main table,main pre,main details
 var els=[].slice.call(d.querySelectorAll(sel)).filter(function(e,i,a){return a.indexOf(e)===i&&!e.closest(".rv,.reveal,.pl-hide")&&!e.closest("nav,header,footer")});
 var io="IntersectionObserver" in window?new IntersectionObserver(function(es){es.forEach(function(x){if(x.isIntersecting){x.target.classList.add("pl-in");io.unobserve(x.target)}})},{rootMargin:"0px 0px -6% 0px",threshold:.06}):null;
 els.forEach(function(e,i){e.classList.add("pl-hide");e.style.setProperty("--d",(i%4)*.06+"s");if(/card|step|panel|box/.test(e.className))e.classList.add("pl-lift");io?io.observe(e):e.classList.add("pl-in")});
-d.querySelectorAll("pre").forEach(function(p){if(p.querySelector(".pl-copy"))return;var b=d.createElement("button");b.type="button";b.className="pl-copy";b.textContent="Copy";b.addEventListener("click",function(){var t=p.innerText.replace(/Copy$/,"").trim();(navigator.clipboard?navigator.clipboard.writeText(t):Promise.reject()).then(function(){b.textContent="Copied"},function(){b.textContent="Press Ctrl+C"});setTimeout(function(){b.textContent="Copy"},1600)});p.appendChild(b)});
+d.querySelectorAll("pre").forEach(function(p){if(p.parentNode.classList.contains("pl-w"))return;var w=d.createElement("div");w.className="pl-w";p.parentNode.insertBefore(w,p);w.appendChild(p);var b=d.createElement("button");b.type="button";b.className="pl-copy";b.textContent="Copy";b.addEventListener("click",function(){var t=p.innerText.trim();(navigator.clipboard?navigator.clipboard.writeText(t):Promise.reject()).then(function(){b.textContent="Copied"},function(){b.textContent="Press Ctrl+C"});setTimeout(function(){b.textContent="Copy"},1600)});w.appendChild(b)});
 }catch(e){}})();
 /* polish:end */
 </script>
