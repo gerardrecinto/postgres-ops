@@ -1,6 +1,6 @@
 # postgres-ops-lab
 
-PostgreSQL operations on a laptop: streaming replication, failover, point-in-time recovery, schema changes under load, query plans and bloat, all run against a real primary and replica in Docker. An OpenTofu/Terraform module for RDS is included and validated, not applied.
+PostgreSQL operations on a laptop: streaming replication, failover, point-in-time recovery, schema changes under load, query plans and bloat, all run against a real primary and replica in Docker. An OpenTofu/Terraform module for RDS is included and validated.
 
 [Pages](https://gerardrecinto.github.io/postgres-ops-lab/) | [Recorded output](docs/DEMO_OUTPUT.txt)
 
