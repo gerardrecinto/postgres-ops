@@ -31,7 +31,7 @@ Needs Docker and Python 3.10+. Host ports 55432 (primary) and 55433 (replica).
 | Primary stopped, `pg_promote()` on the replica | Replica accepts writes, no longer in recovery |
 | Base backup, 500 more rows, `DELETE FROM orders`, restore to the second before | 0 rows after the delete, 1,500 rows after recovery |
 
-Numbers come from one laptop and are not benchmarks. Full output in [docs/DEMO_OUTPUT.txt](docs/DEMO_OUTPUT.txt).
+Measured on a laptop. Full output in [docs/DEMO_OUTPUT.txt](docs/DEMO_OUTPUT.txt).
 
 ## Trade-offs
 
