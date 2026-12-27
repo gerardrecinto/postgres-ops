@@ -2,7 +2,7 @@
 import json
 import sys
 
-from . import bloat, migration, plans, replication
+from . import bloat, connections, locks, migration, plans, replication, roles, top_queries
 
 
 def emit(name, d):
@@ -26,5 +26,12 @@ if __name__ == "__main__":
         print(f"plans {k}: {json.dumps(v)}")
     print()
     emit("bloat", bloat.run())
+    emit("connections: 150 clients at once", connections.exhaustion())
+    emit("connections: SET through a transaction pooler", connections.session_state_leak())
+    emit("locks: opposite order", locks.deadlock())
+    emit("locks: same order", locks.deadlock(in_order=True))
+    emit("locks: find the blocker", locks.find_and_end_blocker())
+    emit("top queries", top_queries.run())
+    emit("roles", roles.run())
     emit("replication slot retention", replication.slot_retention())
     emit("replication failover", replication.failover())

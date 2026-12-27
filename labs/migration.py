@@ -92,15 +92,18 @@ def batched_backfill(batch=50_000):
 
 
 def concurrent_index_and_invalid_leftover():
-    with connect(PRIMARY) as c:
+    """The build waits for every open write on the table. Here one never commits, so the build times out."""
+    with connect(PRIMARY) as c, connect(PRIMARY, autocommit=False) as open_write:
         c.execute("DROP INDEX IF EXISTS orders_customer_idx")
-        c.execute("SET statement_timeout = '1ms'")
+        open_write.execute("INSERT INTO orders(customer,total) VALUES (1,1)")
+        c.execute("SET statement_timeout = '500ms'")
         try:
             c.execute("CREATE INDEX CONCURRENTLY orders_customer_idx ON orders(customer)")
             cancelled = False
         except psycopg.errors.QueryCanceled:
             cancelled = True
         c.execute("RESET statement_timeout")
+        open_write.rollback()
         valid_after_cancel = c.execute("SELECT indisvalid FROM pg_index WHERE indexrelid = 'orders_customer_idx'::regclass").fetchone()
         c.execute("DROP INDEX CONCURRENTLY IF EXISTS orders_customer_idx")
         c.execute("CREATE INDEX CONCURRENTLY orders_customer_idx ON orders(customer)")

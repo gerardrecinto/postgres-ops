@@ -6,7 +6,7 @@ services:
       POSTGRES_DB: lab
     command: >
       postgres -c wal_level=replica -c max_wal_senders=5 -c max_replication_slots=5
-      -c hot_standby=on -c track_io_timing=on -c log_lock_waits=on -c deadlock_timeout=500ms
+      -c hot_standby=on -c track_io_timing=on -c shared_preload_libraries=pg_stat_statements -c log_lock_waits=on -c deadlock_timeout=500ms
     ports: ["55432:5432"]
     volumes:
       - ./scripts/primary-init.sh:/docker-entrypoint-initdb.d/10-replication.sh:ro
@@ -24,5 +24,17 @@ services:
       - ./scripts:/scripts:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U postgres -d lab"]
+      interval: 2s
+      retries: 30
+  pgbouncer:
+    image: edoburu/pgbouncer:v1.26.2-p0
+    entrypoint: ["pgbouncer", "/etc/pgbouncer/pgbouncer.ini"]
+    depends_on:
+      primary: {condition: service_healthy}
+    ports: ["56432:6432"]
+    volumes:
+      - ./config:/etc/pgbouncer:ro
+    healthcheck:
+      test: ["CMD-SHELL", "PGPASSWORD=lab psql -h 127.0.0.1 -p 6432 -U postgres -d lab -c 'SELECT 1'"]
       interval: 2s
       retries: 30

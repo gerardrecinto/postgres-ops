@@ -1,5 +1,6 @@
 """Streaming replication: stale reads, lag in bytes, slot WAL retention, promotion."""
 import subprocess
+import threading
 import time
 
 import psycopg
@@ -81,13 +82,35 @@ def _replica_ready():
         return False
 
 
-def failover():
-    """Stop the primary, promote the replica, write to it."""
+def failover(load_seconds=2):
+    """Kill the primary while a client is writing, promote the replica, then count what it cost.
+
+    RTO: kill to the first write that works. RPO: rows the client was told were saved and that are now gone.
+    """
+    with connect(PRIMARY) as p:
+        p.execute("DROP TABLE IF EXISTS orders_live")
+        p.execute("CREATE TABLE orders_live(id int primary key)")
+    saved = []
+
+    def writer():
+        try:
+            with connect(PRIMARY) as c:
+                while True:
+                    c.execute("INSERT INTO orders_live VALUES (%s)", (len(saved) + 1,))
+                    saved.append(len(saved) + 1)
+        except psycopg.OperationalError:
+            pass
+
     with connect(REPLICA) as r:
-        rows_before = scalar(r, "SELECT count(*) FROM kv")
-        subprocess.run(["docker", "compose", "stop", "primary"], check=True, capture_output=True)
+        t = threading.Thread(target=writer)
+        t.start()
+        time.sleep(load_seconds)
+        t0 = time.time()
+        subprocess.run(["docker", "compose", "kill", "primary"], check=True, capture_output=True)
+        t.join()
         r.execute("SELECT pg_promote(wait => true)")
-        recovering = scalar(r, "SELECT pg_is_in_recovery()")
-        r.execute("INSERT INTO kv(payload) VALUES ('after-failover')")
-        return {"rows_before": rows_before, "still_in_recovery": recovering,
-                "rows_after_write": scalar(r, "SELECT count(*) FROM kv")}
+        r.execute("INSERT INTO orders_live VALUES (-1)")
+        rto = round(time.time() - t0, 2)
+        survived = {row[0] for row in r.execute("SELECT id FROM orders_live WHERE id > 0")}
+        return {"still_in_recovery": scalar(r, "SELECT pg_is_in_recovery()"), "rows_acknowledged": len(saved),
+                "rows_lost": len(set(saved) - survived), "seconds_to_first_write": rto}
