@@ -24,7 +24,7 @@ retry: ok
 ## migration batched backfill
 batches: 7
 unfilled: 0
-seconds: 0.82
+seconds: 0.93
 
 ## migration concurrent index
 cancelled: True
@@ -36,13 +36,13 @@ indisvalid_after_retry: True
 validated_on_add: False
 validated_after: True
 
-plans before_analyze_rare_customer: {"node": "Seq Scan", "ms": 40.03, "est_rows": 4179, "actual_rows": 24}
-plans rare_customer_with_index: {"node": "Index Scan", "ms": 0.05, "est_rows": 43, "actual_rows": 24}
-plans hot_customer_with_index: {"node": "Seq Scan", "ms": 56.25, "est_rows": 897767, "actual_rows": 899876}
-plans index_bytes: {"full_status_index": 6955008, "partial_pending_index": 245760}
-plans pending_count_with_partial: {"node": "Index Only Scan", "ms": 3.14, "est_rows": 9033, "actual_rows": 10027}
-plans stale_stats_pending_count: {"node": "Index Only Scan", "ms": 171.79, "est_rows": 15002, "actual_rows": 604042}
-plans after_analyze_pending_count: {"node": "Index Only Scan", "ms": 68.28, "est_rows": 603133, "actual_rows": 604042}
+plans before_analyze_rare_customer: {"node": "Seq Scan", "ms": 48.27, "est_rows": 4178, "actual_rows": 19}
+plans rare_customer_with_index: {"node": "Index Scan", "ms": 0.05, "est_rows": 42, "actual_rows": 19}
+plans hot_customer_with_index: {"node": "Seq Scan", "ms": 61.17, "est_rows": 899933, "actual_rows": 899374}
+plans index_bytes: {"full_status_index": 6955008, "partial_pending_index": 237568}
+plans pending_count_with_partial: {"node": "Index Only Scan", "ms": 3.39, "est_rows": 10300, "actual_rows": 9705}
+plans stale_stats_pending_count: {"node": "Index Only Scan", "ms": 209.16, "est_rows": 17107, "actual_rows": 603877}
+plans after_analyze_pending_count: {"node": "Index Only Scan", "ms": 87.92, "est_rows": 607633, "actual_rows": 603877}
 
 ## bloat
 fresh: {"dead_tuples": 0, "table_mb": 13}
@@ -52,20 +52,61 @@ vacuum_after_txn_closed: {"dead_tuples": 0, "table_mb": 53}
 after_vacuum_full: {"dead_tuples": 0, "table_mb": 13}
 vacuum_note: plain VACUUM frees space for reuse; only VACUUM FULL (ACCESS EXCLUSIVE) returns it to the OS
 
+## connections: 150 clients at once
+max_connections: 100
+clients: 150
+direct: {"ok": 98, "refused": 52, "peak_server_connections": 98, "seconds": 1.8}
+through_pgbouncer: {"ok": 150, "refused": 0, "peak_server_connections": 5, "seconds": 1.97}
+
+## connections: SET through a transaction pooler
+other_client_sees_after_SET: acme
+inside_own_transaction: acme
+other_client_sees_after_SET_LOCAL: None
+
+## locks: opposite order
+results: ["committed", "deadlock"]
+seconds: 0.53
+total_balance: 200
+
+## locks: same order
+results: ["committed", "committed"]
+seconds: 0.02
+total_balance: 200
+
+## locks: find the blocker
+sessions_waiting: 2
+head_blockers: 1
+head_state: idle in transaction
+finished_before: 0
+finished_after: 2
+balance: 102
+
+## top queries
+before_index: [{"query": "SELECT count(body) FROM events WHERE device = $1", "calls": 300, "mean_ms": 2.74, "total_ms": 821, "blocks": 461700}, {"query": "SELECT count(DISTINCT device) FROM events", "calls": 1, "mean_ms": 9.78, "total_ms": 10, "blocks": 1539}]
+after_index: [{"query": "SELECT count(DISTINCT device) FROM events", "calls": 1, "mean_ms": 16.74, "total_ms": 17, "blocks": 100096}, {"query": "SELECT count(body) FROM events WHERE device = $1", "calls": 300, "mean_ms": 0.01, "total_ms": 4, "blocks": 6603}]
+
+## roles
+app inserts a row: allowed
+app drops the table: denied
+report reads: allowed
+report deletes: denied
+report creates in public: denied
+
 ## replication slot retention
 slot_active_while_replica_down: False
-retained_wal_bytes_while_down: 63917800
+retained_wal_bytes_while_down: 63917864
 retained_wal_bytes_before: 0
 retained_wal_bytes_after_catch_up: 0
 replica_restarted: True
 replica_caught_up: True
 
 ## replication failover
-rows_before: 106000
 still_in_recovery: False
-rows_after_write: 106001
+rows_acknowledged: 5998
+rows_lost: 1
+seconds_to_first_write: 0.43
 
 ## point-in-time recovery
 ROWS_AFTER_BAD_DELETE=0
-RECOVERY_TARGET=2026-11-19 23:42:14.694459 UTC
+RECOVERY_TARGET=2026-12-27 09:07:28.265623 UTC
 RESTORED_ROWS=1500

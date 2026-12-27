@@ -3,7 +3,7 @@ Order matters: the failover test stops the primary and must run last."""
 import subprocess
 from pathlib import Path
 
-from labs import bloat, migration, plans, replication
+from labs import bloat, connections, locks, migration, plans, replication, roles, top_queries
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -84,7 +84,51 @@ def test_stopped_replica_makes_primary_retain_wal():
     assert r["replica_caught_up"] and r["retained_wal_bytes_after_catch_up"] < 1_000_000
 
 
+def test_pooler_serves_clients_the_database_would_refuse():
+    r = connections.exhaustion()
+    assert r["direct"]["refused"] > 0
+    assert r["through_pgbouncer"]["ok"] == r["clients"]
+    assert r["through_pgbouncer"]["peak_server_connections"] <= 5
+
+
+def test_set_leaks_through_a_transaction_pooler_and_set_local_does_not():
+    r = connections.session_state_leak()
+    assert r["other_client_sees_after_SET"] == "acme"
+    assert r["inside_own_transaction"] == "acme" and r["other_client_sees_after_SET_LOCAL"] is None
+
+
+def test_opposite_lock_order_deadlocks_and_same_order_does_not():
+    bad = locks.deadlock()
+    assert bad["results"] == ["committed", "deadlock"] and bad["total_balance"] == 200
+    good = locks.deadlock(in_order=True)
+    assert good["results"] == ["committed", "committed"] and good["total_balance"] == 200
+
+
+def test_blocker_query_finds_the_idle_transaction():
+    r = locks.find_and_end_blocker()
+    assert r["sessions_waiting"] == 2 and r["head_blockers"] == 1
+    assert r["head_state"] == "idle in transaction"
+    assert r["finished_before"] == 0 and r["finished_after"] == 2
+    assert r["balance"] == 102  # the abandoned change rolled back
+
+
+def test_most_expensive_query_is_not_the_slowest():
+    r = top_queries.run()
+    worst = r["before_index"][0]
+    assert worst["calls"] == 300 and worst["mean_ms"] < r["before_index"][1]["mean_ms"]
+    fixed = next(q for q in r["after_index"] if q["calls"] == 300)
+    assert fixed["blocks"] * 10 < worst["blocks"]
+
+
+def test_roles_allow_only_their_job():
+    assert roles.run() == {
+        "app inserts a row": "allowed", "app drops the table": "denied",
+        "report reads": "allowed", "report deletes": "denied", "report creates in public": "denied"}
+
+
 def test_failover_promotes_replica_and_accepts_writes():  # keep last
     r = replication.failover()
     assert r["still_in_recovery"] is False
-    assert r["rows_after_write"] == r["rows_before"] + 1
+    assert r["rows_acknowledged"] > 100
+    # Async replication can lose the last few commits. More than 5% would mean the replica was not keeping up.
+    assert r["rows_lost"] <= r["rows_acknowledged"] * 0.05
